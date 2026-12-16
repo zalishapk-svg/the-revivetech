@@ -21,6 +21,24 @@ export const TrendingCategories: React.FC = () => {
   const orderedCollections = useMemo(() => {
     if (!collections || collections.length === 0) return [];
 
+    const excludedHandles = new Set([
+      "headphones-headsets",
+      "razer",
+      "asus",
+    ]);
+    const excludedTitles = new Set([
+      "gaming headphones & headsets",
+      "gaming headphones and headsets",
+      "razer",
+      "asus",
+    ]);
+
+    const visibleCollections = collections.filter((col) => {
+      const h = (col.handle || "").trim().toLowerCase();
+      const t = (col.title || "").trim().toLowerCase();
+      return !excludedHandles.has(h) && !excludedTitles.has(t);
+    });
+
     const priorityMatchers: ((col: Collection) => boolean)[] = [
       // 1. Headsets
       (c) => {
@@ -77,7 +95,7 @@ export const TrendingCategories: React.FC = () => {
 
     // Find and order priority categories 1 to 8
     priorityMatchers.forEach((matcher) => {
-      const match = collections.find(
+      const match = visibleCollections.find(
         (col) => !matchedSet.has(col.id || col.handle) && matcher(col)
       );
       if (match) {
@@ -87,7 +105,7 @@ export const TrendingCategories: React.FC = () => {
     });
 
     // Append all remaining existing collections in their current available order
-    const remaining = collections.filter(
+    const remaining = visibleCollections.filter(
       (col) => !matchedSet.has(col.id || col.handle)
     );
 

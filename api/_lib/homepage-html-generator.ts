@@ -252,31 +252,52 @@ export function buildHomepageSemanticHtml(data: {
   // 1. Featured Products Grid
   const featuredProductsHtml = featuredProducts.map(renderProductCard).join("");
 
-  // 2. Collection Sections (Batch 1 & 2)
-  const collectionSectionsHtml = collections
+  // 2. Collection Sections (Batch 1 & Batch 2 matching homepage order)
+  const renderCollectionSection = (col: CollectionItem, displayTitle?: string) => {
+    const title = displayTitle || col.title;
+    const colCards = col.products.map(renderProductCard).join("");
+    return `
+      <section style="margin-bottom:48px;" aria-labelledby="heading-${escapeHtml(col.handle)}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap;gap:12px;">
+          <div>
+            <span style="font-size:11px;font-mono;font-weight:700;color:#C0FE2D;text-transform:uppercase;letter-spacing:1px;background:rgba(192,254,45,0.1);padding:3px 8px;border-radius:4px;border:1px solid rgba(192,254,45,0.25);">${col.products.length} ITEMS</span>
+            <h2 id="heading-${escapeHtml(col.handle)}" style="font-size:24px;font-weight:800;color:#fff;margin:6px 0 4px 0;">${escapeHtml(title)}</h2>
+            ${col.description ? `<p style="color:#aaa;font-size:13px;margin:0;">${escapeHtml(col.description)}</p>` : ""}
+          </div>
+          <a href="/collections/${escapeHtml(col.handle)}" style="color:#C0FE2D;font-weight:700;font-size:14px;text-decoration:none;">Explore ${escapeHtml(title)} &rarr;</a>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px;">
+          ${colCards}
+        </div>
+      </section>
+    `;
+  };
+
+  const findCol = (handle: string) =>
+    collections.find((c) => c.handle.toLowerCase() === handle.toLowerCase() && c.products.length > 0);
+
+  const batch1Html = collections
     .filter((c) => c.products.length > 0 && c.handle.toLowerCase() !== "features")
-    .map((col) => {
-      const colCards = col.products.map(renderProductCard).join("");
-      return `
-        <section style="margin-bottom:48px;" aria-labelledby="heading-${escapeHtml(col.handle)}">
-          <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap;gap:12px;">
-            <div>
-              <span style="font-size:11px;font-mono;font-weight:700;color:#C0FE2D;text-transform:uppercase;letter-spacing:1px;background:rgba(192,254,45,0.1);padding:3px 8px;border-radius:4px;border:1px solid rgba(192,254,45,0.25);">${col.products.length} ITEMS</span>
-              <h2 id="heading-${escapeHtml(col.handle)}" style="font-size:24px;font-weight:800;color:#fff;margin:6px 0 4px 0;">${escapeHtml(col.title)}</h2>
-              ${col.description ? `<p style="color:#aaa;font-size:13px;margin:0;">${escapeHtml(col.description)}</p>` : ""}
-            </div>
-            <a href="/collections/${escapeHtml(col.handle)}" style="color:#C0FE2D;font-weight:700;font-size:14px;text-decoration:none;">Explore ${escapeHtml(col.title)} &rarr;</a>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px;">
-            ${colCards}
-          </div>
-        </section>
-      `;
-    })
+    .slice(0, 3)
+    .map((col) => renderCollectionSection(col))
     .join("");
 
-  // 3. Flash Deals
-  const flashDealsHtml = flashDeals.map(renderProductCard).join("");
+  const iemsCol = findCol("iems-1");
+  const iemsSectionHtml = iemsCol ? renderCollectionSection(iemsCol, "IEMs") : "";
+
+  const batch2Configs: Array<{ handle: string; title?: string }> = [
+    { handle: "gaming-chairs", title: "Gaming Chairs" },
+    { handle: "buds", title: "Buds" },
+    { handle: "gaming-tables", title: "Gaming Desks" },
+    { handle: "steering-wheels", title: "Steering Wheels" },
+  ];
+
+  const batch2Html = batch2Configs
+    .map(({ handle, title }) => {
+      const col = findCol(handle);
+      return col ? renderCollectionSection(col, title) : "";
+    })
+    .join("");
 
   // 4. Articles Grid
   const articlesHtml = articles
@@ -402,29 +423,14 @@ export function buildHomepageSemanticHtml(data: {
         </div>
       </section>
 
-      <!-- Flash Sale Hardware Section -->
-      ${
-        flashDeals.length > 0
-          ? `
-        <section style="margin-bottom:48px;" aria-labelledby="flash-deals-heading">
-          <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap;gap:12px;">
-            <div>
-              <span style="font-size:11px;font-mono;font-weight:700;color:#ff7675;text-transform:uppercase;letter-spacing:1px;background:rgba(255,118,117,0.1);padding:3px 8px;border-radius:4px;border:1px solid rgba(255,118,117,0.25);">LIMITED TIME OFFERS</span>
-              <h2 id="flash-deals-heading" style="font-size:24px;font-weight:800;color:#fff;margin:6px 0 4px 0;">Flash Sale Hardware</h2>
-              <p style="color:#aaa;font-size:14px;margin:0;">Exclusive price drops on authentic gaming gear with live Shopify inventory.</p>
-            </div>
-            <a href="/sale" style="color:#C0FE2D;font-weight:700;font-size:14px;text-decoration:none;">View All Deals &rarr;</a>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px;">
-            ${flashDealsHtml}
-          </div>
-        </section>
-      `
-          : ""
-      }
+      <!-- Dynamic Shopify Collection Product Carousels - Batch 1 -->
+      ${batch1Html}
 
-      <!-- Dynamic Shopify Collection Product Carousels -->
-      ${collectionSectionsHtml}
+      <!-- IEMs Section -->
+      ${iemsSectionHtml}
+
+      <!-- Dynamic Shopify Collection Product Carousels - Batch 2 (Gaming Chairs, Buds, Gaming Desks, Steering Wheels) -->
+      ${batch2Html}
 
       <!-- Why Choose Us Trust Section -->
       <section style="margin-bottom:48px;background:#181818;border:1px solid #262626;border-radius:16px;padding:36px 24px;" aria-labelledby="why-choose-heading">

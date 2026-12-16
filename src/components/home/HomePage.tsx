@@ -4,7 +4,7 @@ import { FeaturedProducts } from "./FeaturedProducts";
 import { TrendingCategories } from "./TrendingCategories";
 import { SecondSlider } from "./SecondSlider";
 import { DynamicCollectionSections } from "./DynamicCollectionSections";
-import { FlashDeals } from "./FlashDeals";
+import { CollectionCarouselSection } from "./CollectionCarouselSection";
 import { SingleBanner } from "./SingleBanner";
 import { PromotionalMarquee } from "./PromotionalMarquee";
 import { CustomerReviews } from "./CustomerReviews";
@@ -33,14 +33,39 @@ export const HomePage: React.FC = () => {
       {/* 5. PROMOTIONAL SLIDER (Second Slider: EasySMX & Andaseat) */}
       <SecondSlider />
 
-      {/* 6. FLASH SALE HARDWARE */}
-      <FlashDeals />
+      {/* 6. IEMs (Replaces Flash Sale Hardware) */}
+      <CollectionCarouselSection
+        handle="iems-1"
+        title="IEMs"
+        viewAllText="Explore IEMs"
+      />
 
-      {/* 8. SOLO IMAGE SLIDER (Moved immediately below Flash Sale Hardware) */}
+      {/* 8. SOLO IMAGE SLIDER */}
       <SingleBanner />
 
-      {/* Dynamic Shopify Collection Product Carousels - Batch 2 */}
-      <DynamicCollectionSections startIndex={3} count={3} />
+      {/* Collection Product Carousels - Batch 2 */}
+      <div className="space-y-4">
+        <CollectionCarouselSection
+          handle="gaming-chairs"
+          title="Gaming Chairs"
+          viewAllText="Explore Gaming Chairs"
+        />
+        <CollectionCarouselSection
+          handle="buds"
+          title="Buds"
+          viewAllText="Explore Buds"
+        />
+        <CollectionCarouselSection
+          handle="gaming-tables"
+          title="Gaming Desks"
+          viewAllText="Explore Gaming Desks"
+        />
+        <CollectionCarouselSection
+          handle="steering-wheels"
+          title="Steering Wheels"
+          viewAllText="Explore Steering Wheels"
+        />
+      </div>
 
       {/* Why Choose Us Trust Badges */}
       <WhyChooseUs />
