@@ -287,7 +287,7 @@ export function buildHomepageSemanticHtml(data: {
 
   const batch2Configs: Array<{ handle: string; title?: string }> = [
     { handle: "gaming-chairs", title: "Gaming Chairs" },
-    { handle: "buds", title: "Buds" },
+    { handle: "speaker", title: "Speakers" },
     { handle: "gaming-tables", title: "Gaming Desks" },
     { handle: "steering-wheels", title: "Steering Wheels" },
   ];
@@ -429,7 +429,7 @@ export function buildHomepageSemanticHtml(data: {
       <!-- IEMs Section -->
       ${iemsSectionHtml}
 
-      <!-- Dynamic Shopify Collection Product Carousels - Batch 2 (Gaming Chairs, Buds, Gaming Desks, Steering Wheels) -->
+      <!-- Dynamic Shopify Collection Product Carousels - Batch 2 (Gaming Chairs, Speakers, Gaming Desks, Steering Wheels) -->
       ${batch2Html}
 
       <!-- Why Choose Us Trust Section -->

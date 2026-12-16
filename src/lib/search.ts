@@ -480,33 +480,236 @@ export function matchesProductSearch(product: Product, parsed: ParsedSearchQuery
   return scoreProductSearch(product, parsed) > 0;
 }
 
-const collectionIndexCache = new WeakMap<Collection, { title: FieldIndex; description: FieldIndex }>();
+/**
+ * Normalizes a single lowercased English token to its canonical singular stem
+ * for collection matching (e.g. "keyboards" -> "keyboard", "mice" -> "mouse",
+ * "accessories" -> "accessory", "gaming chairs" -> "gaming chair", while keeping "asus" intact).
+ */
+export function canonicalizeCollectionWord(word: string): string {
+  if (!word) return "";
+  if (word === "mice") return "mouse";
+  if (word.length > 4 && word.endsWith("ies")) {
+    return word.slice(0, -3) + "y";
+  }
+  if (
+    word.length > 4 &&
+    (word.endsWith("ches") ||
+      word.endsWith("shes") ||
+      word.endsWith("xes") ||
+      word.endsWith("zes") ||
+      word.endsWith("ses"))
+  ) {
+    return word.slice(0, -2);
+  }
+  if (
+    word.length > 3 &&
+    word.endsWith("s") &&
+    !word.endsWith("ss") &&
+    !word.endsWith("us") &&
+    !word.endsWith("is")
+  ) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+function canonicalizeWordsList(normalizedText: string): string[] {
+  if (!normalizedText) return [];
+  return normalizedText.split(" ").filter(Boolean).map(canonicalizeCollectionWord);
+}
+
+interface CollectionSearchMeta {
+  titleField: FieldIndex;
+  descriptionField: FieldIndex;
+  normTitle: string;
+  normHandle: string;
+  normBaseHandle: string;
+  canonTitle: string;
+  canonHandle: string;
+  canonBaseHandle: string;
+  compactTitle: string;
+  compactBaseHandle: string;
+  canonCompactTitle: string;
+  canonCompactBaseHandle: string;
+}
+
+const collectionIndexCache = new WeakMap<Collection, CollectionSearchMeta>();
+
+function getCollectionSearchMeta(col: Collection): CollectionSearchMeta {
+  const cached = collectionIndexCache.get(col);
+  if (cached) return cached;
+
+  const baseHandleRaw = (col.handle || "").replace(/-\d+$/, "");
+  const normTitle = normalizeSearchText(col.title);
+  const normHandle = normalizeSearchText(col.handle);
+  const normBaseHandle = normalizeSearchText(baseHandleRaw);
+
+  const canonTitleWords = canonicalizeWordsList(normTitle);
+  const canonHandleWords = canonicalizeWordsList(normHandle);
+  const canonBaseHandleWords = canonicalizeWordsList(normBaseHandle);
+
+  const canonTitle = canonTitleWords.join(" ");
+  const canonHandle = canonHandleWords.join(" ");
+  const canonBaseHandle = canonBaseHandleWords.join(" ");
+
+  // Include canonical singular stems in the indexed title string so both singular & plural queries hit
+  const enrichedTitleText = [
+    col.title,
+    col.handle,
+    normBaseHandle,
+    canonTitle,
+    canonBaseHandle,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const meta: CollectionSearchMeta = {
+    titleField: buildFieldIndex(enrichedTitleText),
+    descriptionField: buildFieldIndex(col.description),
+    normTitle,
+    normHandle,
+    normBaseHandle,
+    canonTitle,
+    canonHandle,
+    canonBaseHandle,
+    compactTitle: normTitle.replace(/\s+/g, ""),
+    compactBaseHandle: normBaseHandle.replace(/\s+/g, ""),
+    canonCompactTitle: canonTitleWords.join(""),
+    canonCompactBaseHandle: canonBaseHandleWords.join(""),
+  };
+
+  collectionIndexCache.set(col, meta);
+  return meta;
+}
+
+/**
+ * Checks whether a user query clearly resolves to an exact/canonical whole collection match
+ * (case-insensitive, spacing-normalized, singular/plural-normalized).
+ * Returns null for ambiguous/partial queries or multi-word product queries.
+ */
+export function findExactCollectionMatch(collections: Collection[], query: string): Collection | null {
+  const parsed = parseSearchQuery(query);
+  if (!parsed.normalized || parsed.tokens.length === 0) return null;
+
+  const qNorm = parsed.normalized;
+  const qCompact = parsed.compact;
+  const qCanonWords = parsed.tokens.map(canonicalizeCollectionWord);
+  const qCanon = qCanonWords.join(" ");
+  const qCanonCompact = qCanonWords.join("");
+
+  let bestCollection: Collection | null = null;
+  let bestTierScore = 0;
+
+  for (const col of collections) {
+    const meta = getCollectionSearchMeta(col);
+    let tierScore = 0;
+
+    if (meta.normTitle === qNorm) {
+      tierScore = 1000;
+    } else if (meta.normHandle === qNorm || (meta.normBaseHandle && meta.normBaseHandle === qNorm)) {
+      tierScore = 950;
+    } else if (meta.canonTitle === qCanon) {
+      tierScore = 850;
+    } else if (meta.canonHandle === qCanon || (meta.canonBaseHandle && meta.canonBaseHandle === qCanon)) {
+      tierScore = 800;
+    } else if (
+      qCompact.length >= 3 &&
+      (meta.compactTitle === qCompact ||
+        meta.compactBaseHandle === qCompact ||
+        meta.canonCompactTitle === qCanonCompact ||
+        meta.canonCompactBaseHandle === qCanonCompact)
+    ) {
+      tierScore = 700;
+    }
+
+    if (tierScore > bestTierScore) {
+      bestTierScore = tierScore;
+      bestCollection = col;
+    }
+  }
+
+  return bestCollection;
+}
 
 export function searchCollections(collections: Collection[], query: string): Collection[] {
   const parsed = parseSearchQuery(query);
   if (parsed.tokens.length === 0) return collections;
 
+  const qNorm = parsed.normalized;
+  const qCompact = parsed.compact;
+  const qCanonWords = parsed.tokens.map(canonicalizeCollectionWord);
+  const qCanon = qCanonWords.join(" ");
+  const qCanonCompact = qCanonWords.join("");
+
   const scored: { collection: Collection; score: number }[] = [];
   for (const col of collections) {
-    let idx = collectionIndexCache.get(col);
-    if (!idx) {
-      idx = {
-        title: buildFieldIndex(`${col.title} ${col.handle}`),
-        description: buildFieldIndex(col.description),
-      };
-      collectionIndexCache.set(col, idx);
+    const meta = getCollectionSearchMeta(col);
+
+    // Compute exact/canonical bonus first
+    let bonus = 0;
+    if (meta.normTitle === qNorm) {
+      bonus = 20000;
+    } else if (meta.normHandle === qNorm || meta.normBaseHandle === qNorm) {
+      bonus = 18000;
+    } else if (meta.canonTitle === qCanon || meta.canonHandle === qCanon || meta.canonBaseHandle === qCanon) {
+      bonus = 15000;
+    } else if (
+      qCompact.length >= 3 &&
+      (meta.compactTitle === qCompact ||
+        meta.compactBaseHandle === qCompact ||
+        meta.canonCompactTitle === qCanonCompact ||
+        meta.canonCompactBaseHandle === qCanonCompact)
+    ) {
+      bonus = 12000;
     }
 
-    let score = 0;
-    let allMatch = true;
-    for (const token of parsed.tokens) {
-      const tStrength = matchTokenInField(token, idx.title);
-      const dStrength = matchTokenInField(token, idx.description);
-      if (tStrength === 0 && dStrength < 2) {
-        allMatch = false;
-        break;
+    let score = bonus;
+    let allMatch = bonus > 0;
+    let allMatchedInTitle = bonus > 0;
+
+    if (!allMatch) {
+      allMatch = true;
+      allMatchedInTitle = true;
+
+      for (let i = 0; i < parsed.tokens.length; i++) {
+        const token = parsed.tokens[i];
+        const canonToken = qCanonWords[i];
+
+        const tStrengthRaw = matchTokenInField(token, meta.titleField);
+        const tStrengthCanon =
+          canonToken !== token ? matchTokenInField(canonToken, meta.titleField) : 0;
+        const tStrength = Math.max(tStrengthRaw, tStrengthCanon);
+
+        const dStrengthRaw = matchTokenInField(token, meta.descriptionField);
+        const dStrengthCanon =
+          canonToken !== token ? matchTokenInField(canonToken, meta.descriptionField) : 0;
+        const dStrength = Math.max(dStrengthRaw, dStrengthCanon);
+
+        if (tStrength === 0) {
+          allMatchedInTitle = false;
+        }
+        if (tStrength === 0 && dStrength < 2) {
+          allMatch = false;
+          break;
+        }
+        score += tStrength * 100 + dStrength * 15;
       }
-      score += tStrength * 80 + dStrength * 15;
+
+      // Concatenated fallback across collection title (e.g. "gamingchairs", "mouse pad")
+      if (!allMatch && qCanonCompact.length >= 4) {
+        if (
+          meta.canonCompactTitle.includes(qCanonCompact) ||
+          meta.canonCompactBaseHandle.includes(qCanonCompact)
+        ) {
+          allMatch = true;
+          allMatchedInTitle = true;
+          score += 500;
+        }
+      }
+
+      if (allMatch && allMatchedInTitle) {
+        score += 1000;
+      }
     }
 
     if (allMatch) {

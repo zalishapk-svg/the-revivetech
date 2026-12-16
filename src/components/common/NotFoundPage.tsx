@@ -1,5 +1,6 @@
 import React from "react";
 import { useShopify } from "../../context/ShopifyContext";
+import { findExactCollectionMatch } from "../../lib/search";
 import {
   Compass,
   ArrowLeft,
@@ -17,14 +18,33 @@ interface NotFoundPageProps {
 }
 
 export const NotFoundPage: React.FC<NotFoundPageProps> = ({ requestedPath }) => {
-  const { navigateToHome, navigateToShop, navigateToCollection, navigateToSearch } = useShopify();
+  const {
+    collections,
+    hasMoreCollections,
+    fetchAllCollections,
+    navigateToHome,
+    navigateToShop,
+    navigateToCollection,
+    navigateToSearch,
+  } = useShopify();
   const [searchQuery, setSearchQuery] = React.useState("");
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigateToSearch(searchQuery.trim());
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    const availableCollections = hasMoreCollections
+      ? await fetchAllCollections()
+      : collections;
+
+    const exactCol = findExactCollectionMatch(availableCollections, trimmed);
+    if (exactCol) {
+      navigateToCollection(exactCol.handle);
+      return;
     }
+
+    navigateToSearch(trimmed);
   };
 
   return (
@@ -54,6 +74,7 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({ requestedPath }) => 
           <form onSubmit={handleSearchSubmit} className="relative flex items-center">
             <input
               type="text"
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search keyboards, mice, headsets..."

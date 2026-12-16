@@ -51,9 +51,9 @@ export const HomePage: React.FC = () => {
           viewAllText="Explore Gaming Chairs"
         />
         <CollectionCarouselSection
-          handle="buds"
-          title="Buds"
-          viewAllText="Explore Buds"
+          handle="speaker"
+          title="Speakers"
+          viewAllText="Explore Speakers"
         />
         <CollectionCarouselSection
           handle="gaming-tables"

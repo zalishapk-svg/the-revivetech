@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { Product, Collection, BlogArticle, CartLineItem, ViewState, Customer } from "../types";
 import { 
   getProductsFromShopify, 
@@ -66,7 +66,7 @@ interface ShopifyContextType {
   hasMoreCollections: boolean;
   isFetchingMoreCollections: boolean;
   fetchMoreCollections: () => Promise<void>;
-  fetchAllCollections: () => Promise<void>;
+  fetchAllCollections: () => Promise<Collection[]>;
 
   // Live Shopify Store Domain Config
   storeDomain: string;
@@ -308,8 +308,14 @@ export const ShopifyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [storeDomain]);
   const [products, setProducts] = useState<Product[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const collectionsRef = useRef<Collection[]>([]);
+  const fetchAllCollectionsPromiseRef = useRef<Promise<Collection[]> | null>(null);
   const [articles, setArticles] = useState<BlogArticle[]>([]);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
+
+  useEffect(() => {
+    collectionsRef.current = collections;
+  }, [collections]);
 
   // Cart State
   const [cartLines, setCartLines] = useState<CartLineItem[]>(() => {
@@ -555,6 +561,9 @@ export const ShopifyProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Load compact search catalog across all Shopify pages (250 items per request)
   const ensureFullCatalogLoaded = useCallback(async () => {
+    if (hasMoreCollections) {
+      fetchAllCollections();
+    }
     if (isCatalogIndexLoaded || isLoadingCatalogIndex) return;
     setIsLoadingCatalogIndex(true);
     try {
@@ -594,7 +603,7 @@ export const ShopifyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } finally {
       setIsLoadingCatalogIndex(false);
     }
-  }, [isCatalogIndexLoaded, isLoadingCatalogIndex]);
+  }, [isCatalogIndexLoaded, isLoadingCatalogIndex, hasMoreCollections]);
 
   // Fetch Next Products Batch
   const fetchMoreProducts = async () => {
@@ -722,31 +731,55 @@ export const ShopifyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  // Fetch ALL remaining collections progressively until complete
-  const fetchAllCollections = async () => {
-    let currentHasMore = hasMoreCollections;
-    let currentCursor = collectionCursor;
-    while (currentHasMore && currentCursor) {
-      setIsFetchingMoreCollections(true);
-      try {
-        const res = await getCollectionsFromShopify({ first: 20, after: currentCursor });
-        if (res.collections.length > 0) {
-          setCollections((prev) => {
-            const existingIds = new Set(prev.map((c) => c.id));
+  // Fetch ALL remaining collections progressively until complete (deduplicated)
+  const fetchAllCollections = async (): Promise<Collection[]> => {
+    if (!hasMoreCollections || !collectionCursor) {
+      return collectionsRef.current;
+    }
+    if (fetchAllCollectionsPromiseRef.current) {
+      return fetchAllCollectionsPromiseRef.current;
+    }
+
+    const runner = (async (): Promise<Collection[]> => {
+      let mergedList = [...collectionsRef.current];
+      let currentHasMore: boolean = hasMoreCollections;
+      let currentCursor: string | null = collectionCursor;
+
+      while (currentHasMore && currentCursor) {
+        setIsFetchingMoreCollections(true);
+        try {
+          const res = await getCollectionsFromShopify({ first: 20, after: currentCursor });
+          if (res.collections.length > 0) {
+            const existingIds = new Set(mergedList.map((c) => c.id));
             const newCols = res.collections.filter((c) => !existingIds.has(c.id));
-            return [...prev, ...newCols];
-          });
+            mergedList = [...mergedList, ...newCols];
+            collectionsRef.current = mergedList;
+            setCollections((prev) => {
+              const prevIds = new Set(prev.map((c) => c.id));
+              const additions = res.collections.filter((c) => !prevIds.has(c.id));
+              return additions.length > 0 ? [...prev, ...additions] : prev;
+            });
+          }
+          currentCursor = res.pageInfo.endCursor;
+          currentHasMore = res.pageInfo.hasNextPage;
+          setCollectionCursor(currentCursor);
+          setHasMoreCollections(currentHasMore);
+        } catch (err) {
+          console.error("Error fetching all collections:", err);
+          break;
+        } finally {
+          setIsFetchingMoreCollections(false);
         }
-        currentCursor = res.pageInfo.endCursor;
-        currentHasMore = res.pageInfo.hasNextPage;
-        setCollectionCursor(currentCursor);
-        setHasMoreCollections(currentHasMore);
-      } catch (err) {
-        console.error("Error fetching all collections:", err);
-        break;
-      } finally {
-        setIsFetchingMoreCollections(false);
       }
+
+      return mergedList;
+    })();
+
+    fetchAllCollectionsPromiseRef.current = runner;
+    try {
+      return await runner;
+    } finally {
+      fetchAllCollectionsPromiseRef.current = null;
     }
   };
 
